@@ -10,7 +10,8 @@ export const users = sqliteTable(
     email: text('email').notNull(),                      // login identifier
     passwordHash: text('password_hash').notNull(),       // never store raw password
     preferredLang: text('preferred_lang').notNull().default('en'), // 'en' | 'zh-Hans'
-    createdAt: integer('created_at').notNull(),          // unix ms
+    createdAt: integer('created_at').notNull(),    
+    avatarUrl: text('avatar_url'),      // unix ms
   },
   (t) => ({
     usernameIdx: uniqueIndex('users_username_idx').on(t.username),

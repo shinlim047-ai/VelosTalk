@@ -1,5 +1,4 @@
 //velostalk/app/(app)/(tabs)/profile.tsx
-//velostalk/app/(app)/(tabs)/profile.tsx
 import { useState } from 'react';
 import {
   View,
@@ -11,12 +10,16 @@ import {
   ScrollView,
 } from 'react-native';
 import { useRouter } from 'expo-router';
+import { eq } from 'drizzle-orm';
 import { useSession } from '../../../lib/session';
 import { LANGUAGES } from '../../../lib/languages';
+import { db } from '../../../lib/db';
+import { users } from '../../../db/schema';
+import { saveSession } from '../../../lib/auth';
 
 export default function Profile() {
   const router = useRouter();
-  const { session, signOut } = useSession();
+  const { session, signOut, refresh } = useSession();
   const [showLang, setShowLang] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -30,10 +33,25 @@ export default function Profile() {
       return;
     }
     setSaving(true);
-    // TODO: update users.preferredLang in Turso, then refresh session
-    await new Promise((r) => setTimeout(r, 400));
-    setSaving(false);
-    setShowLang(false);
+    try {
+      await db
+        .update(users)
+        .set({ preferredLang: code })
+        .where(eq(users.id, session.userId));
+
+      // re-save SecureStore so refresh() picks up the new value
+      await saveSession({
+        userId: session.userId,
+        username: session.username,
+        preferredLang: code,
+      });
+      await refresh();
+    } catch (e) {
+      console.error('language update failed', e);
+    } finally {
+      setSaving(false);
+      setShowLang(false);
+    }
   };
 
   const onSignOut = async () => {
