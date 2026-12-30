@@ -12,10 +12,12 @@ import {
   Modal,
   FlatList,
 } from 'react-native';
-import { Link } from 'expo-router';
+import { Link, useRouter } from 'expo-router';
 import { LANGUAGES } from '../../lib/languages';
+import { signUp, saveSession } from '../../lib/auth';
 
 export default function SignUp() {
+  const router = useRouter();
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -43,9 +45,24 @@ export default function SignUp() {
       return;
     }
     setLoading(true);
-    // TODO: replace with real sign-up call
-    await new Promise((r) => setTimeout(r, 600));
-    setLoading(false);
+    try {
+      const user = await signUp({
+        username: username.trim(),
+        email: email.trim().toLowerCase(),
+        password,
+        preferredLang: lang,
+      });
+      await saveSession({
+        userId: user.id,
+        username: user.username,
+        preferredLang: user.preferredLang,
+      });
+      router.replace('/(app)/(tabs)/chats');
+    } catch (e: any) {
+      setError(e?.message ?? 'Could not create account');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (

@@ -10,9 +10,11 @@ import {
   ScrollView,
   ActivityIndicator,
 } from 'react-native';
-import { Link } from 'expo-router';
+import { Link, useRouter } from 'expo-router';
+import { signIn, saveSession } from '../../lib/auth';
 
 export default function SignIn() {
+  const router = useRouter();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPw, setShowPw] = useState(false);
@@ -26,9 +28,19 @@ export default function SignIn() {
       return;
     }
     setLoading(true);
-    // TODO: replace with real auth call
-    await new Promise((r) => setTimeout(r, 600));
-    setLoading(false);
+    try {
+      const user = await signIn(email.trim().toLowerCase(), password);
+      await saveSession({
+        userId: user.id,
+        username: user.username,
+        preferredLang: user.preferredLang,
+      });
+      router.replace('/(app)/(tabs)/chats');
+    } catch (e: any) {
+      setError(e?.message ?? 'Invalid email or password');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (

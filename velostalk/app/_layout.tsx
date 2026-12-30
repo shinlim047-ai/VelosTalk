@@ -1,12 +1,15 @@
 //velostalk/app/_layout.tsx
 import '../global.css';
 import { Stack } from 'expo-router';
+import { SessionProvider } from '../lib/session';
 
 export default function RootLayout() {
   return (
-    <Stack screenOptions={{ headerShown: false }}>
-      <Stack.Screen name="(auth)" />
-      <Stack.Screen name="(app)" />
-    </Stack>
+    <SessionProvider>
+      <Stack screenOptions={{ headerShown: false }}>
+        <Stack.Screen name="(auth)" />
+        <Stack.Screen name="(app)" />
+      </Stack>
+    </SessionProvider>
   );
 }
