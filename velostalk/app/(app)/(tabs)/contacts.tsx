@@ -1,10 +1,122 @@
 //velostalk/app/(app)/(tabs)/contacts.tsx
-import { View, Text } from 'react-native';
+import { useState, useEffect } from 'react';
+import {
+  View,
+  Text,
+  TextInput,
+  FlatList,
+  Pressable,
+  ActivityIndicator,
+} from 'react-native';
+import { useRouter } from 'expo-router';
+import { and, like, ne } from 'drizzle-orm';
+import { db } from '../../../lib/db';
+import { users } from '../../../db/schema';
+import { useSession } from '../../../lib/session';
+
+type UserRow = {
+  id: string;
+  username: string;
+  preferredLang: string;
+};
 
 export default function Contacts() {
+  const router = useRouter();
+  const { session } = useSession();
+  const [q, setQ] = useState('');
+  const [results, setResults] = useState<UserRow[]>([]);
+  const [searching, setSearching] = useState(false);
+
+  useEffect(() => {
+    const term = q.trim();
+    if (!term || !session) {
+      setResults([]);
+      setSearching(false);
+      return;
+    }
+    setSearching(true);
+    const timer = setTimeout(async () => {
+      try {
+        const rows = await db
+          .select({
+            id: users.id,
+            username: users.username,
+            preferredLang: users.preferredLang,
+          })
+          .from(users)
+          .where(
+            and(
+              like(users.username, `%${term}%`),
+              ne(users.id, session.userId)
+            )
+          )
+          .limit(20);
+        setResults(rows);
+      } catch (e) {
+        console.error('search failed', e);
+        setResults([]);
+      } finally {
+        setSearching(false);
+      }
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [q, session]);
+
   return (
-    <View className="flex-1 items-center justify-center bg-bg">
-      <Text className="text-muted">Contacts — coming soon</Text>
+    <View className="flex-1 bg-white px-4 pt-14">
+      <Text className="text-ink text-2xl font-bold mb-4">Contacts</Text>
+
+      <TextInput
+        className="bg-surface-alt rounded-lg px-4 py-3 text-ink text-base mb-4"
+        placeholder="Search username"
+        placeholderTextColor="#8E8E93"
+        autoCapitalize="none"
+        autoCorrect={false}
+        value={q}
+        onChangeText={setQ}
+      />
+
+      {searching && (
+        <ActivityIndicator color="#6D28D9" style={{ marginVertical: 16 }} />
+      )}
+
+      {!searching && q.trim().length === 0 && (
+        <Text className="text-muted text-center mt-8">
+          Type a username to find someone
+        </Text>
+      )}
+
+      {!searching && q.trim().length > 0 && results.length === 0 && (
+        <Text className="text-muted text-center mt-8">
+          No users found for &quot;{q.trim()}&quot;
+        </Text>
+      )}
+
+      <FlatList
+        data={results}
+        keyExtractor={(item) => item.id}
+        renderItem={({ item }) => (
+          <Pressable
+            onPress={() => router.push(`/chat/${item.id}`)}
+            className="flex-row items-center py-3 border-b border-border active:bg-surface-alt"
+          >
+            <View className="w-10 h-10 rounded-full bg-primary-tint items-center justify-center mr-3">
+              <Text className="text-primary font-bold text-base">
+                {item.username[0]?.toUpperCase() ?? '?'}
+              </Text>
+            </View>
+            <View className="flex-1">
+              <Text className="text-ink text-base font-semibold">
+                {item.username}
+              </Text>
+              <Text className="text-muted text-xs">
+                {item.preferredLang === 'zh-Hans' ? '中文' : 'English'}
+              </Text>
+            </View>
+            <Text className="text-primary text-sm font-semibold">Chat ›</Text>
+          </Pressable>
+        )}
+      />
     </View>
   );
 }
