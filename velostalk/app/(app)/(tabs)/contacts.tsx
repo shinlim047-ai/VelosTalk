@@ -1,12 +1,7 @@
 //velostalk/app/(app)/(tabs)/contacts.tsx
 import { useState, useEffect } from 'react';
 import {
-  View,
-  Text,
-  TextInput,
-  FlatList,
-  Pressable,
-  ActivityIndicator,
+  View, Text, TextInput, FlatList, Pressable, ActivityIndicator, Image,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { and, like, ne } from 'drizzle-orm';
@@ -19,6 +14,7 @@ type UserRow = {
   id: string;
   username: string;
   preferredLang: string;
+  avatarUrl: string | null;
 };
 
 export default function Contacts() {
@@ -44,13 +40,11 @@ export default function Contacts() {
             id: users.id,
             username: users.username,
             preferredLang: users.preferredLang,
+            avatarUrl: users.avatarUrl,
           })
           .from(users)
           .where(
-            and(
-              like(users.username, `%${term}%`),
-              ne(users.id, session.userId)
-            )
+            and(like(users.username, `%${term}%`), ne(users.id, session.userId))
           )
           .limit(20);
         setResults(rows);
@@ -83,9 +77,11 @@ export default function Contacts() {
       )}
 
       {!searching && q.trim().length === 0 && (
-        <Text className="text-muted text-center mt-8">
-          Type a username to find someone
-        </Text>
+        <View className="items-center mt-8">
+          <Text className="text-muted text-center">
+            Type a username to find someone
+          </Text>
+        </View>
       )}
 
       {!searching && q.trim().length > 0 && results.length === 0 && (
@@ -104,10 +100,17 @@ export default function Contacts() {
               onPress={() => router.push(`/chat/${item.id}`)}
               className="flex-row items-center py-3 border-b border-border active:bg-surface-alt"
             >
-              <View className="w-10 h-10 rounded-full bg-primary-tint items-center justify-center mr-3 relative">
-                <Text className="text-primary font-bold text-base">
-                  {item.username[0]?.toUpperCase() ?? '?'}
-                </Text>
+              <View className="w-10 h-10 rounded-full bg-primary-tint items-center justify-center mr-3 relative overflow-hidden">
+                {item.avatarUrl ? (
+                  <Image
+                    source={{ uri: item.avatarUrl }}
+                    style={{ width: 40, height: 40 }}
+                  />
+                ) : (
+                  <Text className="text-primary font-bold text-base">
+                    {item.username[0]?.toUpperCase() ?? '?'}
+                  </Text>
+                )}
                 {isOnline && (
                   <View className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-success border-2 border-white" />
                 )}

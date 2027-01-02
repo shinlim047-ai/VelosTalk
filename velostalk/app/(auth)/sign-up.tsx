@@ -59,6 +59,7 @@ export default function SignUp() {
         userId: user.id,
         username: user.username,
         preferredLang: user.preferredLang,
+        avatarUrl: user.avatarUrl ?? null,
       });
       await refresh();
       connectSocket(user.id, process.env.EXPO_PUBLIC_SOCKET_URL!);

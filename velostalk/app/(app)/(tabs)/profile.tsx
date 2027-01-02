@@ -8,21 +8,26 @@ import {
   FlatList,
   ActivityIndicator,
   ScrollView,
+  Alert,
+  Image,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { eq } from 'drizzle-orm';
+import * as ImagePicker from 'expo-image-picker';
 import { useSession } from '../../../lib/session';
 import { LANGUAGES } from '../../../lib/languages';
 import { db } from '../../../lib/db';
 import { users } from '../../../db/schema';
 import { saveSession } from '../../../lib/auth';
 import { disconnectSocket } from '../../../lib/socket';
+import { uploadAvatar } from '../../../lib/cloudinary';
 
 export default function Profile() {
   const router = useRouter();
   const { session, signOut, refresh } = useSession();
   const [showLang, setShowLang] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
 
   const currentLang = LANGUAGES.find((l) => l.code === session?.preferredLang);
 
@@ -41,6 +46,7 @@ export default function Profile() {
         userId: session.userId,
         username: session.username,
         preferredLang: code,
+        avatarUrl: session.avatarUrl ?? null,
       });
       await refresh();
     } catch (e) {
@@ -49,6 +55,66 @@ export default function Profile() {
       setSaving(false);
       setShowLang(false);
     }
+  };
+
+  const handleUpload = async (uri: string) => {
+    if (!session) return;
+    setUploading(true);
+    try {
+      const url = await uploadAvatar(uri);
+      await db
+        .update(users)
+        .set({ avatarUrl: url })
+        .where(eq(users.id, session.userId));
+      await saveSession({
+        userId: session.userId,
+        username: session.username,
+        preferredLang: session.preferredLang,
+        avatarUrl: url,
+      });
+      await refresh();
+    } catch (e) {
+      console.error('avatar upload failed', e);
+      Alert.alert('Upload failed', 'Please try again.');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const pickFromGallery = async () => {
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsEditing: true,
+      aspect: [1, 1],
+      quality: 0.8,
+    });
+    if (!result.canceled && result.assets[0]) {
+      handleUpload(result.assets[0].uri);
+    }
+  };
+
+  const takePhoto = async () => {
+    const perm = await ImagePicker.requestCameraPermissionsAsync();
+    if (!perm.granted) {
+      Alert.alert('Permission required', 'Camera access is needed.');
+      return;
+    }
+    const result = await ImagePicker.launchCameraAsync({
+      allowsEditing: true,
+      aspect: [1, 1],
+      quality: 0.8,
+    });
+    if (!result.canceled && result.assets[0]) {
+      handleUpload(result.assets[0].uri);
+    }
+  };
+
+  const showOptions = () => {
+    Alert.alert('Profile Picture', 'Choose an option', [
+      { text: 'Take Photo', onPress: takePhoto },
+      { text: 'Choose from Gallery', onPress: pickFromGallery },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
   };
 
   const onSignOut = async () => {
@@ -64,17 +130,29 @@ export default function Profile() {
       </View>
 
       <View className="px-6 items-center pb-8 border-b border-border">
-        <View className="w-20 h-20 rounded-full bg-primary-tint items-center justify-center mb-4">
-          <Text className="text-primary text-3xl font-bold">
-            {session?.username?.[0]?.toUpperCase() ?? '?'}
-          </Text>
-        </View>
+        <Pressable onPress={showOptions} disabled={uploading}>
+          <View className="w-20 h-20 rounded-full bg-primary-tint items-center justify-center mb-4 overflow-hidden">
+            {uploading ? (
+              <ActivityIndicator color="#6D28D9" />
+            ) : session?.avatarUrl ? (
+              <Image
+                source={{ uri: session.avatarUrl }}
+                style={{ width: 80, height: 80 }}
+              />
+            ) : (
+              <Text className="text-primary text-3xl font-bold">
+                {session?.username?.[0]?.toUpperCase() ?? '?'}
+              </Text>
+            )}
+          </View>
+        </Pressable>
         <Text className="text-ink text-xl font-bold">
           @{session?.username ?? 'unknown'}
         </Text>
         <Text className="text-muted text-sm mt-1">
           {currentLang?.native ?? '—'}
         </Text>
+        <Text className="text-muted text-xs mt-2">Tap photo to change</Text>
       </View>
 
       <View className="px-6 py-6">

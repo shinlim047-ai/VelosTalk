@@ -9,6 +9,7 @@ export type Session = {
   userId: string;
   username: string;
   preferredLang: string;
+   avatarUrl?: string | null;
 };
 
 export async function hashPassword(password: string, salt: string) {
