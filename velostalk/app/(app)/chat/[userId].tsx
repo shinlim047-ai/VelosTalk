@@ -8,10 +8,10 @@ import {
   ActivityIndicator,
   FlatList,
   KeyboardAvoidingView,
-  Platform,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { eq, or, and, desc, sql } from 'drizzle-orm';
+import { eq, or, and, sql } from 'drizzle-orm';
 import { db } from '../../../lib/db';
 import { users, messages } from '../../../db/schema';
 import { useSession } from '../../../lib/session';
@@ -31,6 +31,7 @@ type Msg = {
 export default function Chat() {
   const { userId } = useLocalSearchParams<{ userId: string }>();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { session } = useSession();
   const [other, setOther] = useState<Other | null>(null);
   const [msgs, setMsgs] = useState<Msg[]>([]);
@@ -38,7 +39,6 @@ export default function Chat() {
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const listRef = useRef<FlatList<Msg>>(null);
-  const lastIdRef = useRef<string | null>(null);
 
   // ── Load other user ─────────────────────────────
   useEffect(() => {
@@ -71,14 +71,15 @@ export default function Chat() {
         )
         .orderBy(messages.createdAt);
 
-      setMsgs(rows.map((r) => ({
-        id: r.id,
-        senderId: r.senderId,
-        originalText: r.originalText,
-        translatedText: r.translatedText,
-        createdAt: r.createdAt,
-      })));
-      if (rows.length > 0) lastIdRef.current = rows[rows.length - 1].id;
+      setMsgs(
+        rows.map((r) => ({
+          id: r.id,
+          senderId: r.senderId,
+          originalText: r.originalText,
+          translatedText: r.translatedText,
+          createdAt: r.createdAt,
+        }))
+      );
     } catch (e) {
       console.error('load messages failed', e);
     } finally {
@@ -95,6 +96,7 @@ export default function Chat() {
     if (!session) return;
     const timer = setInterval(async () => {
       try {
+        const last = msgs[msgs.length - 1]?.createdAt ?? 0;
         const rows = await db
           .select()
           .from(messages)
@@ -104,7 +106,7 @@ export default function Chat() {
                 and(eq(messages.senderId, session.userId), eq(messages.receiverId, userId)),
                 and(eq(messages.senderId, userId), eq(messages.receiverId, session.userId))
               ),
-              sql`${messages.createdAt} > ${msgs[msgs.length - 1]?.createdAt ?? 0}`
+              sql`${messages.createdAt} > ${last}`
             )
           )
           .orderBy(messages.createdAt);
@@ -178,7 +180,7 @@ export default function Chat() {
           );
         } catch (e) {
           console.error('translate failed', e);
-          // message still sent, just untranslated — recipient sees original
+          // message still sent, just untranslated
         }
       }
     } catch (e) {
@@ -218,11 +220,7 @@ export default function Chat() {
             {display}
           </Text>
           {canToggle && (
-            <Text
-              className={`text-[10px] mt-1 ${
-                mine ? 'text-primary-tint' : 'text-muted'
-              }`}
-            >
+            <Text className="text-[10px] mt-1 text-muted">
               {item.showOriginal ? 'Tap to see translation' : 'Tap to see original'}
             </Text>
           )}
@@ -233,8 +231,8 @@ export default function Chat() {
 
   return (
     <KeyboardAvoidingView
-      className="flex-1 bg-white"
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      style={{ flex: 1, backgroundColor: '#fff' }}
+      behavior="padding"
     >
       {/* Header */}
       <View className="px-4 pt-14 pb-3 border-b border-border flex-row items-center">
@@ -256,30 +254,36 @@ export default function Chat() {
         </View>
       </View>
 
-      {/* Messages */}
-      {loading ? (
-        <View className="flex-1 items-center justify-center">
-          <ActivityIndicator color="#6D28D9" />
-        </View>
-      ) : msgs.length === 0 ? (
-        <View className="flex-1 items-center justify-center px-6">
-          <Text className="text-muted text-center">
-            Say hi to @{other?.username ?? 'them'}
-          </Text>
-        </View>
-      ) : (
-        <FlatList
-          ref={listRef}
-          data={msgs}
-          keyExtractor={(m) => m.id}
-          renderItem={renderItem}
-          contentContainerStyle={{ paddingVertical: 12 }}
-          onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: false })}
-        />
-      )}
+      {/* Messages area */}
+      <View style={{ flex: 1 }}>
+        {loading ? (
+          <View className="flex-1 items-center justify-center">
+            <ActivityIndicator color="#6D28D9" />
+          </View>
+        ) : msgs.length === 0 ? (
+          <View className="flex-1 items-center justify-center px-6">
+            <Text className="text-muted text-center">
+              Say hi to @{other?.username ?? 'them'}
+            </Text>
+          </View>
+        ) : (
+          <FlatList
+            ref={listRef}
+            data={msgs}
+            keyExtractor={(m) => m.id}
+            renderItem={renderItem}
+            contentContainerStyle={{ paddingVertical: 12 }}
+            keyboardShouldPersistTaps="handled"
+            onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: false })}
+          />
+        )}
+      </View>
 
-      {/* Input bar */}
-      <View className="px-3 py-2 border-t border-border flex-row items-end bg-white">
+      {/* Input bar — sits above the phone's bottom buttons */}
+      <View
+        className="px-3 pt-2 border-t border-border flex-row items-end bg-white"
+        style={{ paddingBottom: insets.bottom + 8 }}
+      >
         <TextInput
           className="flex-1 bg-surface-alt rounded-2xl px-4 py-3 text-ink text-base max-h-24 mr-2"
           placeholder="Type a message"

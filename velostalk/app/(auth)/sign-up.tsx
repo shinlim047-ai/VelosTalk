@@ -15,9 +15,11 @@ import {
 import { Link, useRouter } from 'expo-router';
 import { LANGUAGES } from '../../lib/languages';
 import { signUp, saveSession } from '../../lib/auth';
+import { useSession } from '../../lib/session';
 
 export default function SignUp() {
   const router = useRouter();
+  const { refresh } = useSession();
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -57,6 +59,7 @@ export default function SignUp() {
         username: user.username,
         preferredLang: user.preferredLang,
       });
+      await refresh(); // load the new session into the app
       router.replace('/(app)/(tabs)/chats');
     } catch (e: any) {
       setError(e?.message ?? 'Could not create account');

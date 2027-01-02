@@ -12,9 +12,11 @@ import {
 } from 'react-native';
 import { Link, useRouter } from 'expo-router';
 import { signIn, saveSession } from '../../lib/auth';
+import { useSession } from '../../lib/session';
 
 export default function SignIn() {
   const router = useRouter();
+  const { refresh } = useSession();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPw, setShowPw] = useState(false);
@@ -35,6 +37,7 @@ export default function SignIn() {
         username: user.username,
         preferredLang: user.preferredLang,
       });
+      await refresh(); // load the new session into the app
       router.replace('/(app)/(tabs)/chats');
     } catch (e: any) {
       setError(e?.message ?? 'Invalid email or password');
