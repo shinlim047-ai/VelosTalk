@@ -16,6 +16,7 @@ import { LANGUAGES } from '../../../lib/languages';
 import { db } from '../../../lib/db';
 import { users } from '../../../db/schema';
 import { saveSession } from '../../../lib/auth';
+import { disconnectSocket } from '../../../lib/socket';
 
 export default function Profile() {
   const router = useRouter();
@@ -23,9 +24,7 @@ export default function Profile() {
   const [showLang, setShowLang] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  const currentLang = LANGUAGES.find(
-    (l) => l.code === session?.preferredLang
-  );
+  const currentLang = LANGUAGES.find((l) => l.code === session?.preferredLang);
 
   const onChangeLang = async (code: string) => {
     if (!session || code === session.preferredLang) {
@@ -38,8 +37,6 @@ export default function Profile() {
         .update(users)
         .set({ preferredLang: code })
         .where(eq(users.id, session.userId));
-
-      // re-save SecureStore so refresh() picks up the new value
       await saveSession({
         userId: session.userId,
         username: session.username,
@@ -55,18 +52,17 @@ export default function Profile() {
   };
 
   const onSignOut = async () => {
+    disconnectSocket();
     await signOut();
     router.replace('/(auth)/sign-in');
   };
 
   return (
     <ScrollView className="flex-1 bg-white" showsVerticalScrollIndicator={false}>
-      {/* Header */}
       <View className="px-6 pt-14 pb-6">
         <Text className="text-ink text-2xl font-bold">Profile</Text>
       </View>
 
-      {/* Identity */}
       <View className="px-6 items-center pb-8 border-b border-border">
         <View className="w-20 h-20 rounded-full bg-primary-tint items-center justify-center mb-4">
           <Text className="text-primary text-3xl font-bold">
@@ -81,13 +77,11 @@ export default function Profile() {
         </Text>
       </View>
 
-      {/* Settings */}
       <View className="px-6 py-6">
         <Text className="text-muted text-xs font-semibold tracking-widest mb-3">
           SETTINGS
         </Text>
 
-        {/* Language row */}
         <Pressable
           onPress={() => setShowLang(true)}
           disabled={saving}
@@ -113,7 +107,6 @@ export default function Profile() {
           </View>
         </Pressable>
 
-        {/* Placeholder rows */}
         <View className="flex-row items-center justify-between py-4 border-b border-border opacity-40">
           <Text className="text-ink text-base font-medium">Notifications</Text>
           <Text className="text-muted text-sm">Coming soon</Text>
@@ -124,7 +117,6 @@ export default function Profile() {
         </View>
       </View>
 
-      {/* Sign out */}
       <View className="px-6 mt-2 mb-12">
         <Pressable
           onPress={onSignOut}
@@ -134,7 +126,6 @@ export default function Profile() {
         </Pressable>
       </View>
 
-      {/* Language picker */}
       <Modal
         visible={showLang}
         transparent

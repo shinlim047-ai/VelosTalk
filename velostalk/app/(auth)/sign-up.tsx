@@ -16,6 +16,7 @@ import { Link, useRouter } from 'expo-router';
 import { LANGUAGES } from '../../lib/languages';
 import { signUp, saveSession } from '../../lib/auth';
 import { useSession } from '../../lib/session';
+import { connectSocket } from '../../lib/socket';
 
 export default function SignUp() {
   const router = useRouter();
@@ -59,7 +60,8 @@ export default function SignUp() {
         username: user.username,
         preferredLang: user.preferredLang,
       });
-      await refresh(); // load the new session into the app
+      await refresh();
+      connectSocket(user.id, process.env.EXPO_PUBLIC_SOCKET_URL!);
       router.replace('/(app)/(tabs)/chats');
     } catch (e: any) {
       setError(e?.message ?? 'Could not create account');
@@ -79,7 +81,6 @@ export default function SignUp() {
         showsVerticalScrollIndicator={false}
       >
         <View className="px-6 pt-14 pb-10">
-          {/* Brand */}
           <Text className="text-primary text-4xl font-bold text-center">
             VelosTalk
           </Text>
@@ -87,7 +88,6 @@ export default function SignUp() {
             Create your account
           </Text>
 
-          {/* Username */}
           <TextInput
             className="bg-surface-alt rounded-lg px-4 py-3 text-ink text-base mb-1"
             placeholder="Username"
@@ -102,7 +102,6 @@ export default function SignUp() {
             This is how people find you
           </Text>
 
-          {/* Email */}
           <TextInput
             className="bg-surface-alt rounded-lg px-4 py-3 text-ink text-base mb-3"
             placeholder="Email"
@@ -114,7 +113,6 @@ export default function SignUp() {
             editable={!loading}
           />
 
-          {/* Password */}
           <View className="flex-row items-center bg-surface-alt rounded-lg mb-3">
             <TextInput
               className="flex-1 px-4 py-3 text-ink text-base"
@@ -137,7 +135,6 @@ export default function SignUp() {
             </Pressable>
           </View>
 
-          {/* Confirm */}
           <TextInput
             className="bg-surface-alt rounded-lg px-4 py-3 text-ink text-base mb-3"
             placeholder="Confirm password"
@@ -149,7 +146,6 @@ export default function SignUp() {
             editable={!loading}
           />
 
-          {/* Language */}
           <Pressable
             onPress={() => setShowLang(true)}
             className="bg-surface-alt rounded-lg px-4 py-3 flex-row items-center justify-between"
@@ -167,7 +163,6 @@ export default function SignUp() {
             <Text className="text-error text-sm mb-3">{error}</Text>
           )}
 
-          {/* Sign up */}
           <Pressable
             onPress={onSubmit}
             disabled={loading}
@@ -184,7 +179,6 @@ export default function SignUp() {
             )}
           </Pressable>
 
-          {/* Divider */}
           <View className="flex-row items-center my-8">
             <View className="flex-1 h-px bg-border" />
             <Text className="text-muted text-sm mx-3">or</Text>
@@ -201,7 +195,6 @@ export default function SignUp() {
         </View>
       </ScrollView>
 
-      {/* Language picker */}
       <Modal
         visible={showLang}
         transparent

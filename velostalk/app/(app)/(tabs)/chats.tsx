@@ -8,10 +8,11 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
-import { eq, or, and, desc, sql } from 'drizzle-orm';
+import { eq, or, desc, sql, inArray } from 'drizzle-orm';
 import { db } from '../../../lib/db';
 import { messages, users } from '../../../db/schema';
 import { useSession } from '../../../lib/session';
+import { usePresence } from '../../../lib/presence';
 
 type ChatRow = {
   otherId: string;
@@ -25,6 +26,7 @@ type ChatRow = {
 export default function Chats() {
   const router = useRouter();
   const { session } = useSession();
+  const { onlineUsers } = usePresence();
   const [rows, setRows] = useState<ChatRow[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -37,7 +39,6 @@ export default function Chats() {
         try {
           const myId = session.userId;
 
-          // latest message per other user
           const raw = await db
             .select({
               otherId: sql<string>`CASE WHEN ${messages.senderId} = ${myId} THEN ${messages.receiverId} ELSE ${messages.senderId} END`,
@@ -56,12 +57,12 @@ export default function Chats() {
 
           if (!active) return;
 
-          // enrich with username + language
           const ids = raw.map((r) => r.otherId);
           if (ids.length === 0) {
             setRows([]);
             return;
           }
+
           const people = await db
             .select({
               id: users.id,
@@ -69,7 +70,7 @@ export default function Chats() {
               preferredLang: users.preferredLang,
             })
             .from(users)
-            .where(sql`${users.id} IN ${ids}`);
+            .where(inArray(users.id, ids));
 
           const byId = new Map(people.map((p) => [p.id, p]));
           const enriched: ChatRow[] = raw.map((r) => {
@@ -99,15 +100,19 @@ export default function Chats() {
 
   const renderItem = ({ item }: { item: ChatRow }) => {
     const mine = item.lastSenderId === session?.userId;
+    const isOnline = onlineUsers.has(item.otherId);
     return (
       <Pressable
         onPress={() => router.push(`/chat/${item.otherId}`)}
         className="flex-row items-center px-4 py-3 border-b border-border active:bg-surface-alt"
       >
-        <View className="w-11 h-11 rounded-full bg-primary-tint items-center justify-center mr-3">
+        <View className="w-11 h-11 rounded-full bg-primary-tint items-center justify-center mr-3 relative">
           <Text className="text-primary font-bold text-base">
             {item.otherUsername[0]?.toUpperCase() ?? '?'}
           </Text>
+          {isOnline && (
+            <View className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-success border-2 border-white" />
+          )}
         </View>
         <View className="flex-1">
           <View className="flex-row items-center justify-between">

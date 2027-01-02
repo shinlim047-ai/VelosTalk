@@ -13,6 +13,7 @@ import {
 import { Link, useRouter } from 'expo-router';
 import { signIn, saveSession } from '../../lib/auth';
 import { useSession } from '../../lib/session';
+import { connectSocket } from '../../lib/socket';
 
 export default function SignIn() {
   const router = useRouter();
@@ -37,7 +38,8 @@ export default function SignIn() {
         username: user.username,
         preferredLang: user.preferredLang,
       });
-      await refresh(); // load the new session into the app
+      await refresh();
+      connectSocket(user.id, process.env.EXPO_PUBLIC_SOCKET_URL!);
       router.replace('/(app)/(tabs)/chats');
     } catch (e: any) {
       setError(e?.message ?? 'Invalid email or password');
@@ -57,7 +59,6 @@ export default function SignIn() {
         showsVerticalScrollIndicator={false}
       >
         <View className="px-6">
-          {/* Brand */}
           <Text className="text-primary text-4xl font-bold text-center">
             VelosTalk
           </Text>
@@ -65,7 +66,6 @@ export default function SignIn() {
             Talk to anyone, in any language
           </Text>
 
-          {/* Email */}
           <TextInput
             className="bg-surface-alt rounded-lg px-4 py-3 text-ink text-base mb-3"
             placeholder="Email"
@@ -78,7 +78,6 @@ export default function SignIn() {
             editable={!loading}
           />
 
-          {/* Password */}
           <View className="flex-row items-center bg-surface-alt rounded-lg mb-3">
             <TextInput
               className="flex-1 px-4 py-3 text-ink text-base"
@@ -105,7 +104,6 @@ export default function SignIn() {
             <Text className="text-error text-sm mb-3">{error}</Text>
           )}
 
-          {/* Sign in */}
           <Pressable
             onPress={onSubmit}
             disabled={loading}
@@ -126,14 +124,12 @@ export default function SignIn() {
             <Text className="text-primary text-sm">Forgot password?</Text>
           </Pressable>
 
-          {/* Divider */}
           <View className="flex-row items-center my-8">
             <View className="flex-1 h-px bg-border" />
             <Text className="text-muted text-sm mx-3">or</Text>
             <View className="flex-1 h-px bg-border" />
           </View>
 
-          {/* Sign up */}
           <Link href="/(auth)/sign-up" asChild>
             <Pressable className="rounded-lg py-3 items-center border border-primary">
               <Text className="text-primary font-semibold text-base">

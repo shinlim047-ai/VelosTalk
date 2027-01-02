@@ -8,20 +8,24 @@ import {
   ActivityIndicator,
   FlatList,
   KeyboardAvoidingView,
+  Alert,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { eq, or, and, sql } from 'drizzle-orm';
+import { eq, or, and } from 'drizzle-orm';
 import { db } from '../../../lib/db';
 import { users, messages } from '../../../db/schema';
 import { useSession } from '../../../lib/session';
 import { translateText } from '../../../lib/translate';
+import { getSocket } from '../../../lib/socket';
+import { usePresence } from '../../../lib/presence';
 
 type Other = { username: string; preferredLang: string };
 
 type Msg = {
   id: string;
   senderId: string;
+  receiverId: string;
   originalText: string;
   translatedText?: string | null;
   createdAt: number;
@@ -33,12 +37,15 @@ export default function Chat() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { session } = useSession();
+  const { onlineUsers } = usePresence();
   const [other, setOther] = useState<Other | null>(null);
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [text, setText] = useState('');
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const listRef = useRef<FlatList<Msg>>(null);
+
+  const isOtherOnline = userId ? onlineUsers.has(userId) : false;
 
   // ── Load other user ─────────────────────────────
   useEffect(() => {
@@ -71,15 +78,19 @@ export default function Chat() {
         )
         .orderBy(messages.createdAt);
 
-      setMsgs(
-        rows.map((r) => ({
+      setMsgs((prev) => {
+        const saved: Msg[] = rows.map((r) => ({
           id: r.id,
           senderId: r.senderId,
+          receiverId: r.receiverId,
           originalText: r.originalText,
           translatedText: r.translatedText,
           createdAt: r.createdAt,
-        }))
-      );
+          showOriginal: prev.find((m) => m.id === r.id)?.showOriginal,
+        }));
+        const pending = prev.filter((m) => !saved.some((x) => x.id === m.id));
+        return [...saved, ...pending];
+      });
     } catch (e) {
       console.error('load messages failed', e);
     } finally {
@@ -91,44 +102,28 @@ export default function Chat() {
     loadMessages();
   }, [loadMessages]);
 
-  // ── Poll every 4s for new messages ──────────────
+  // ── Socket listener (replaces polling) ──────────
   useEffect(() => {
-    if (!session) return;
-    const timer = setInterval(async () => {
-      try {
-        const last = msgs[msgs.length - 1]?.createdAt ?? 0;
-        const rows = await db
-          .select()
-          .from(messages)
-          .where(
-            and(
-              or(
-                and(eq(messages.senderId, session.userId), eq(messages.receiverId, userId)),
-                and(eq(messages.senderId, userId), eq(messages.receiverId, session.userId))
-              ),
-              sql`${messages.createdAt} > ${last}`
-            )
-          )
-          .orderBy(messages.createdAt);
+    const socket = getSocket();
+    if (!socket || !session) return;
 
-        if (rows.length > 0) {
-          setMsgs((prev) => [
-            ...prev,
-            ...rows.map((r) => ({
-              id: r.id,
-              senderId: r.senderId,
-              originalText: r.originalText,
-              translatedText: r.translatedText,
-              createdAt: r.createdAt,
-            })),
-          ]);
-        }
-      } catch (e) {
-        // silent — polling errors are non-fatal
+    const onNewMessage = (msg: Msg) => {
+      if (
+        (msg.senderId === session.userId && msg.receiverId === userId) ||
+        (msg.senderId === userId && msg.receiverId === session.userId)
+      ) {
+        setMsgs((prev) => {
+          if (prev.some((m) => m.id === msg.id)) return prev;
+          return [...prev, { ...msg, showOriginal: false }];
+        });
       }
-    }, 4000);
-    return () => clearInterval(timer);
-  }, [session, userId, msgs]);
+    };
+
+    socket.on('message:new', onNewMessage);
+    return () => {
+      socket.off('message:new', onNewMessage);
+    };
+  }, [session, userId]);
 
   // ── Scroll to bottom ────────────────────────────
   useEffect(() => {
@@ -145,48 +140,61 @@ export default function Chat() {
     const now = Date.now();
     const id = `${session.userId}-${now}`;
 
-    // optimistic append
     const optimistic: Msg = {
       id,
       senderId: session.userId,
+      receiverId: userId,
       originalText: t,
       createdAt: now,
     };
     setMsgs((prev) => [...prev, optimistic]);
 
     try {
-      // 1. insert original
-      await db.insert(messages).values({
+      const [receiver] = await db
+        .select({ preferredLang: users.preferredLang })
+        .from(users)
+        .where(eq(users.id, userId))
+        .limit(1);
+      const targetLang = receiver?.preferredLang ?? other.preferredLang;
+
+      let translated: string | null = null;
+      if (session.preferredLang !== targetLang) {
+        try {
+          translated = await translateText(t, targetLang);
+        } catch (e: any) {
+          console.error('translate failed', e);
+        }
+      }
+
+      const row = {
         id,
         senderId: session.userId,
         receiverId: userId,
         originalText: t,
         originalLang: session.preferredLang,
+        translatedText: translated,
+        targetLang: translated ? targetLang : null,
         createdAt: now,
-      });
+      };
 
-      // 2. translate if languages differ
-      if (session.preferredLang !== other.preferredLang) {
-        try {
-          const translated = await translateText(t, other.preferredLang);
-          await db
-            .update(messages)
-            .set({ translatedText: translated, targetLang: other.preferredLang })
-            .where(eq(messages.id, id));
-          setMsgs((prev) =>
-            prev.map((m) =>
-              m.id === id ? { ...m, translatedText: translated } : m
-            )
-          );
-        } catch (e) {
-          console.error('translate failed', e);
-          // message still sent, just untranslated
-        }
+      await db.insert(messages).values(row);
+
+      // update optimistic bubble with translated text
+      setMsgs((prev) =>
+        prev.map((m) =>
+          m.id === id ? { ...m, translatedText: translated } : m
+        )
+      );
+
+      // push to recipient instantly
+      const socket = getSocket();
+      if (socket) {
+        socket.emit('message:new', row);
       }
     } catch (e) {
       console.error('send failed', e);
-      // remove optimistic message on failure
       setMsgs((prev) => prev.filter((m) => m.id !== id));
+      setText(t);
     } finally {
       setSending(false);
     }
@@ -239,17 +247,24 @@ export default function Chat() {
         <Pressable onPress={() => router.back()} hitSlop={8} className="mr-4">
           <Text className="text-primary text-base">‹ Back</Text>
         </Pressable>
-        <View className="w-8 h-8 rounded-full bg-primary-tint items-center justify-center mr-2">
+        <View className="w-8 h-8 rounded-full bg-primary-tint items-center justify-center mr-2 relative">
           <Text className="text-primary font-bold text-sm">
             {other?.username?.[0]?.toUpperCase() ?? '?'}
           </Text>
+          {isOtherOnline && (
+            <View className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-success border-2 border-white" />
+          )}
         </View>
         <View className="flex-1">
           <Text className="text-ink text-base font-semibold">
             {other?.username ?? '…'}
           </Text>
           <Text className="text-muted text-xs">
-            {other?.preferredLang === 'zh-Hans' ? '中文' : 'English'}
+            {isOtherOnline
+              ? 'Online'
+              : other?.preferredLang === 'zh-Hans'
+              ? '中文'
+              : 'English'}
           </Text>
         </View>
       </View>
@@ -279,7 +294,7 @@ export default function Chat() {
         )}
       </View>
 
-      {/* Input bar — sits above the phone's bottom buttons */}
+      {/* Input bar */}
       <View
         className="px-3 pt-2 border-t border-border flex-row items-end bg-white"
         style={{ paddingBottom: insets.bottom + 8 }}

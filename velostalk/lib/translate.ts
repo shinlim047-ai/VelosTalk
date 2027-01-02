@@ -6,10 +6,12 @@ export async function translateText(
   const key = process.env.EXPO_PUBLIC_DEEPL_KEY;
   if (!key) throw new Error('Missing EXPO_PUBLIC_DEEPL_KEY');
 
-  // DeepL uses uppercase region codes: EN, ZH
-  const target = targetLang === 'zh-Hans' ? 'ZH' : 'EN';
+  const target = targetLang === 'zh-Hans' ? 'ZH-HANS' : 'EN-US';
 
-  const res = await fetch('https://api-free.deepl.com/v2/translate', {
+  // free keys end in ":fx" and use a different address from paid keys
+  const host = key.endsWith(':fx') ? 'api-free.deepl.com' : 'api.deepl.com';
+
+  const res = await fetch(`https://${host}/v2/translate`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

@@ -13,6 +13,7 @@ import { and, like, ne } from 'drizzle-orm';
 import { db } from '../../../lib/db';
 import { users } from '../../../db/schema';
 import { useSession } from '../../../lib/session';
+import { usePresence } from '../../../lib/presence';
 
 type UserRow = {
   id: string;
@@ -23,6 +24,7 @@ type UserRow = {
 export default function Contacts() {
   const router = useRouter();
   const { session } = useSession();
+  const { onlineUsers } = usePresence();
   const [q, setQ] = useState('');
   const [results, setResults] = useState<UserRow[]>([]);
   const [searching, setSearching] = useState(false);
@@ -95,27 +97,37 @@ export default function Contacts() {
       <FlatList
         data={results}
         keyExtractor={(item) => item.id}
-        renderItem={({ item }) => (
-          <Pressable
-            onPress={() => router.push(`/chat/${item.id}`)}
-            className="flex-row items-center py-3 border-b border-border active:bg-surface-alt"
-          >
-            <View className="w-10 h-10 rounded-full bg-primary-tint items-center justify-center mr-3">
-              <Text className="text-primary font-bold text-base">
-                {item.username[0]?.toUpperCase() ?? '?'}
-              </Text>
-            </View>
-            <View className="flex-1">
-              <Text className="text-ink text-base font-semibold">
-                {item.username}
-              </Text>
-              <Text className="text-muted text-xs">
-                {item.preferredLang === 'zh-Hans' ? '中文' : 'English'}
-              </Text>
-            </View>
-            <Text className="text-primary text-sm font-semibold">Chat ›</Text>
-          </Pressable>
-        )}
+        renderItem={({ item }) => {
+          const isOnline = onlineUsers.has(item.id);
+          return (
+            <Pressable
+              onPress={() => router.push(`/chat/${item.id}`)}
+              className="flex-row items-center py-3 border-b border-border active:bg-surface-alt"
+            >
+              <View className="w-10 h-10 rounded-full bg-primary-tint items-center justify-center mr-3 relative">
+                <Text className="text-primary font-bold text-base">
+                  {item.username[0]?.toUpperCase() ?? '?'}
+                </Text>
+                {isOnline && (
+                  <View className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-success border-2 border-white" />
+                )}
+              </View>
+              <View className="flex-1">
+                <Text className="text-ink text-base font-semibold">
+                  {item.username}
+                </Text>
+                <Text className="text-muted text-xs">
+                  {isOnline
+                    ? 'Online'
+                    : item.preferredLang === 'zh-Hans'
+                    ? '中文'
+                    : 'English'}
+                </Text>
+              </View>
+              <Text className="text-primary text-sm font-semibold">Chat ›</Text>
+            </Pressable>
+          );
+        }}
       />
     </View>
   );
